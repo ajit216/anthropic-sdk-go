@@ -13,9 +13,9 @@ import (
 // RateLimiter is a token bucket rate limiter for controlling request throughput.
 // It is safe for concurrent use by multiple goroutines.
 type RateLimiter struct {
-	mu       sync.Mutex
-	tokens   float64
-	maxTokens float64
+	mu         sync.Mutex
+	tokens     float64
+	maxTokens  float64
 	refillRate float64 // tokens per nanosecond
 	lastRefill time.Time
 }
@@ -23,8 +23,8 @@ type RateLimiter struct {
 // NewRateLimiter creates a RateLimiter that allows up to requestsPerMinute
 // requests per minute using a token bucket algorithm.
 //
-// The bucket starts full, refilling continuously at a rate of
-// requestsPerMinute/60 tokens per second.
+// The bucket starts full and refills at a rate of requestsPerMinute/60
+// tokens per second.
 func NewRateLimiter(requestsPerMinute int) *RateLimiter {
 	if requestsPerMinute <= 0 {
 		panic("anthropic: requestsPerMinute must be greater than zero")
@@ -39,7 +39,7 @@ func NewRateLimiter(requestsPerMinute int) *RateLimiter {
 }
 
 // Wait blocks until a token is available or ctx is done.
-// Returns ctx.Err() if the context is cancelled or deadline exceeded.
+// Returns an error if the context is cancelled or deadline exceeded.
 func (r *RateLimiter) Wait(ctx context.Context) error {
 	for {
 		r.mu.Lock()
@@ -49,16 +49,15 @@ func (r *RateLimiter) Wait(ctx context.Context) error {
 			r.mu.Unlock()
 			return nil
 		}
-		// Calculate how long until the next token is available.
 		waitNanos := (1 - r.tokens) / r.refillRate
 		r.mu.Unlock()
 
 		waitDur := time.Duration(waitNanos)
+
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return fmt.Errorf("anthropic: rate limiter: %v", ctx.Err())
 		case <-time.After(waitDur):
-			// retry
 		}
 	}
 }
@@ -75,13 +74,27 @@ func (r *RateLimiter) refill() {
 	}
 }
 
+// Reset resets the rate limiter bucket to full capacity.
+func (r *RateLimiter) Reset() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.tokens = r.maxTokens
+	r.lastRefill = time.Time{}
+}
+
+// Available returns the current number of available tokens without consuming one.
+// This is an approximate snapshot — the value may be stale by the time it is used.
+func (r *RateLimiter) Available() float64 {
+	return r.tokens
+}
+
 // WithRateLimiter returns a [option.RequestOption] that applies client-side
 // rate limiting to every request made by the client.
 //
 // It uses a token bucket algorithm. The bucket starts full and refills
 // continuously at requestsPerMinute/60 tokens per second. Requests block until
 // a token is available. If the request context is cancelled while waiting,
-// the call returns immediately with the context error and no request is sent.
+// the call returns immediately with an error and no request is sent.
 //
 // Example:
 //
@@ -93,7 +106,7 @@ func WithRateLimiter(requestsPerMinute int) option.RequestOption {
 	limiter := NewRateLimiter(requestsPerMinute)
 	return option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
 		if err := limiter.Wait(req.Context()); err != nil {
-			return nil, fmt.Errorf("anthropic: rate limiter: %w", err)
+			return nil, err
 		}
 		return next(req)
 	})
