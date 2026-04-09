@@ -124,8 +124,8 @@ func (cb *CircuitBreaker) recordFailure() {
 
 	cb.failures++
 	if cb.state == CircuitHalfOpen || cb.failures >= cb.cfg.Threshold {
-		cb.transition(CircuitOpen)
 		cb.openedAt = time.Now()
+		cb.transition(CircuitOpen)
 	}
 }
 
