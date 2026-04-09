@@ -38,11 +38,12 @@ type CircuitBreakerConfig struct {
 
 // CircuitBreaker is a stateful circuit breaker safe for concurrent use.
 type CircuitBreaker struct {
-	mu         sync.Mutex
-	cfg        CircuitBreakerConfig
-	state      CircuitState
-	failures   int
-	openedAt   time.Time
+	mu              sync.Mutex
+	cfg             CircuitBreakerConfig
+	state           CircuitState
+	failures        int
+	openedAt        time.Time
+	halfOpenAllowed bool
 }
 
 // NewCircuitBreaker creates a CircuitBreaker with the given configuration.
@@ -108,10 +109,16 @@ func (cb *CircuitBreaker) allow() error {
 	case CircuitOpen:
 		if time.Since(cb.openedAt) >= cb.cfg.CoolDown {
 			cb.transition(CircuitHalfOpen)
-			return nil
+			cb.halfOpenAllowed = true
+		} else {
+			return fmt.Errorf("anthropic: circuit breaker is open")
 		}
-		return fmt.Errorf("anthropic: circuit breaker is open")
+		fallthrough
 	case CircuitHalfOpen:
+		if !cb.halfOpenAllowed {
+			return fmt.Errorf("anthropic: circuit breaker is half-open, probe already in-flight")
+		}
+		cb.halfOpenAllowed = false
 		return nil
 	default:
 		return nil
