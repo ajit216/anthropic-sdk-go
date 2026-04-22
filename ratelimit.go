@@ -24,7 +24,11 @@ type RateLimiter struct {
 // requests per minute using a token bucket algorithm.
 //
 // The bucket starts full and refills at a rate of requestsPerMinute/60
-// tokens per second.
+// NewRateLimiter creates a token-bucket RateLimiter configured for the given requestsPerMinute.
+// 
+// The returned limiter's bucket starts full with capacity equal to requestsPerMinute.
+// Its refill rate is set to requestsPerMinute / time.Minute (tokens per nanosecond), and
+// lastRefill is initialized to the current time. The function panics if requestsPerMinute <= 0.
 func NewRateLimiter(requestsPerMinute int) *RateLimiter {
 	if requestsPerMinute <= 0 {
 		panic("anthropic: requestsPerMinute must be greater than zero")
@@ -101,7 +105,11 @@ func (r *RateLimiter) Available() float64 {
 //	client := anthropic.NewClient(
 //	    option.WithAPIKey("my-api-key"),
 //	    anthropic.WithRateLimiter(60), // 60 requests per minute
-//	)
+// WithRateLimiter returns an option.RequestOption that applies a client-side token-bucket rate limiter
+// allowing the specified number of requests per minute.
+//
+// The middleware blocks the outgoing request until a token is available or the request's context is done.
+// If the context completes while waiting, the request is aborted and the context error is returned.
 func WithRateLimiter(requestsPerMinute int) option.RequestOption {
 	limiter := NewRateLimiter(requestsPerMinute)
 	return option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {

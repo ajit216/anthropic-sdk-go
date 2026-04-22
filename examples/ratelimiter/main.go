@@ -11,6 +11,10 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
+// main demonstrates client-side request throttling using the Anthropic SDK's built-in
+// rate limiter. It creates a client (API key via option or ANTHROPIC_API_KEY), configures
+// a 60 requests-per-minute bucket, sends five assistant requests, and prints each reply's
+// first content block to stdout.
 func main() {
 	// Limit to 60 requests per minute — matching the free tier default.
 	// The client-side bucket starts full and refills continuously, so bursts
